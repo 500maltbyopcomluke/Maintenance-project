@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Master Maintenance App</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; background: #f4f7f9; }
+        .container { max-width: 900px; margin: auto; }
+        .group-section { background: white; padding: 20px; margin-bottom: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th { background: #0056b3; color: white; padding: 10px; text-align: left; }
+        td { padding: 10px; border-bottom: 1px solid #ddd; }
+        textarea, input[type="text"] { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; }
+        .admin-only { display: none; } /* Hidden by default */
+        .btn { padding: 8px 12px; cursor: pointer; border-radius: 4px; border: none; margin-top: 5px; }
+        .add-btn { background: #28a745; color: white; width: 100%; }
+        .del-btn { background: #dc3545; color: white; margin-left: 5px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Kingdom Hall Maintenance</h1>
+    <div class="controls" style="background: white; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+        <select id="seasonSelector" style="width: 100%; padding: 10px; margin-bottom: 10px;">
+            <option value="winter">❄️ Winter</option>
+            <option value="spring">🌱 Spring</option>
+            <option value="summer">☀️ Summer</option>
+            <option value="fall">🍂 Fall</option>
+        </select>
+        <button class="btn" onclick="toggleAdmin()">🔒 Toggle Admin Mode</button>
+    </div>
+    <div id="app-content"></div>
+    <button class="btn add-btn admin-only" id="add-group-btn" onclick="addGroup()">➕ Add New Group</button>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getDatabase, ref, onValue, update, push, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyBFQKvXgJ961bTNTNEFKKbSXbQgwUpBwaI",
+        authDomain: "maltby-kh-maintenance.firebaseapp.com",
+        databaseURL: "https://maltby-kh-maintenance-default-rtdb.firebaseio.com",
+        projectId: "maltby-kh-maintenance",
+        storageBucket: "maltby-kh-maintenance.firebasestorage.app",
+        messagingSenderId: "710740264514",
+        appId: "1:710740264514:web:60b73b6dbad246360e4fdb"
+    };
+    
+    const db = getDatabase(initializeApp(firebaseConfig));
+    let isAdmin = false;
+
+    window.toggleAdmin = () => {
+        if (!isAdmin && prompt("Enter Admin Password:") !== "1234") return alert("Incorrect password");
+        isAdmin = !isAdmin;
+        document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? 'block' : 'none');
+        alert(isAdmin ? "Admin Unlocked" : "Admin Locked");
+    };
+
+    let season = new URLSearchParams(window.location.search).get('season') || 'spring';
+    document.getElementById('seasonSelector').value = season;
+    document.getElementById('seasonSelector').onchange = (e) => window.location.search = '?season=' + e.target.value;
+
+    window.addGroup = () => {
+        const name = prompt("Enter New Group Name:");
+        if (name) update(ref(db, `maintenance/${season}/${name}`), { overseer: "" });
+    };
+
+    window.addTask = (group) => {
+        const name = prompt("New Task Name:");
+        if (name) push(ref(db, `maintenance/${season}/${group}/tasks`), { task: name, checked: false, vol: "", note: "" });
+    };
+
+    window.delGroup = (g) => { if(isAdmin && confirm(`Delete group ${g}?`)) remove(ref(db, `maintenance/${season}/${g}`)); };
+    window.delTask = (g, id) => { if(isAdmin && confirm("Delete task?")) remove(ref(db, `maintenance/${season}/${g}/tasks/${id}`)); };
+
+    onValue(ref(db, `maintenance/${season}`), (snap) => {
+        const data = snap.val() || {};
+        const content = document.getElementById('app-content');
+        content.innerHTML = "";
+
+        Object.entries(data).forEach(([groupName, groupData]) => {
+            const section = document.createElement('div');
+            section.className = 'group-section';
+            section.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <h3>${groupName}</h3>
+                    <button class="btn del-btn admin-only" onclick="delGroup('${groupName}')" style="display:${isAdmin?'block':'none'}">🗑️ Delete Group</button>
+                </div>
+                <input type="text" placeholder="Overseer Name" value="${groupData.overseer || ''}" onchange="updateVal('${groupName}/overseer', this.value)">
+                <table><thead><tr><th>Done</th><th>Task</th><th>Volunteer</th><th>Notes</th><th class="admin-only" style="display:${isAdmin?'table-cell':'none'}"></th></tr></thead><tbody id="body-${groupName}"></tbody></table>
+                <button class="btn add-btn admin-only" onclick="addTask('${groupName}')" style="display:${isAdmin?'block':'none'}">➕ Add Task</button>
+            `;
+            content.appendChild(section);
+
+            if(groupData.tasks) {
+                Object.entries(groupData.tasks).forEach(([id, item]) => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td><input type="checkbox" ${item.checked ? 'checked' : ''} onchange="updateVal('${groupName}/tasks/${id}/checked', this.checked)"></td>
+                                    <td>${item.task}</td>
+                                    <td><input type="text" value="${item.vol || ''}" data-path="${groupName}/tasks/${id}/vol"></td>
+                                    <td><textarea data-path="${groupName}/tasks/${id}/note">${item.note || ''}</textarea></td>
+                                    <td class="admin-only" style="display:${isAdmin?'table-cell':'none'}"><button class="btn del-btn" onclick="delTask('${groupName}', '${id}')">🗑️</button></td>`;
+                    document.getElementById('body-'+groupName).appendChild(tr);
+                });
+            }
+        });
+    });
+
+    window.updateVal = (path, val) => update(ref(db, `maintenance/${season}/${path}`), { [path.split('/').pop()]: val });
+    document.addEventListener('change', (e) => { if (e.target.dataset.path) update(ref(db, `maintenance/${season}/${e.target.dataset.path}`), e.target.value); });
+</script>
+</body>
+</html>
