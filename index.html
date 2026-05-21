@@ -5,111 +5,141 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Master Maintenance App</title>
     <style>
-        body { font-family: sans-serif; padding: 20px; background: #f4f7f9; }
-        .container { max-width: 900px; margin: auto; }
-        .group-section { background: white; padding: 20px; margin-bottom: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        body { font-family: 'Inter', sans-serif; margin: 0; padding: 20px; background-color: #f4f7f9; color: #333; }
+        .container { max-width: 1200px; margin: auto; }
+        h1 { color: #0056b3; text-align: center; border-bottom: 3px solid #0056b3; padding-bottom: 10px; }
+        .controls-wrapper { display: flex; justify-content: space-between; align-items: center; background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); gap: 15px; flex-wrap: wrap; }
+        .season-controls { font-size: 1.1em; font-weight: bold; padding: 8px; border: 2px solid #0056b3; color: #0056b3; cursor: pointer; }
+        .btn-print { background-color: #28a745; color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .toggle-container { display: flex; align-items: center; font-weight: bold; color: #555; background: #e2e8f0; padding: 8px; border-radius: 6px; }
+        .switch { position: relative; display: inline-block; width: 46px; height: 24px; margin-right: 10px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 24px; }
+        .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: #0056b3; }
+        input:checked + .slider:before { transform: translateX(22px); }
+        .admin-only { display: none; }
+        body.admin-mode .admin-only { display: block; }
+        .group-section { margin-top: 30px; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .group-header { font-size: 1.5em; font-weight: bold; color: #0056b3; margin-bottom: 10px; border-bottom: 2px solid #e2e8f0; }
         table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-        th { background: #0056b3; color: white; padding: 10px; text-align: left; }
-        td { padding: 10px; border-bottom: 1px solid #ddd; }
-        textarea, input[type="text"] { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; }
-        .admin-only { display: none; } /* Hidden by default */
-        .btn { padding: 8px 12px; cursor: pointer; border-radius: 4px; border: none; margin-top: 5px; }
-        .add-btn { background: #28a745; color: white; width: 100%; }
-        .del-btn { background: #dc3545; color: white; margin-left: 5px; }
+        th, td { padding: 12px 10px; border-bottom: 1px solid #ddd; text-align: left; }
+        input[type="checkbox"] { transform: scale(1.5); }
+        textarea.notes-area { width: 95%; min-height: 40px; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        #addGroupBtn { background-color: #6c757d; color: white; border: none; padding: 12px 20px; margin: 30px auto; display: none; font-size: 1.1em; font-weight: bold; }
+        body.admin-mode #addGroupBtn { display: block; }
+        @media print { .controls-wrapper, .admin-only, #addGroupBtn { display: none !important; } }
     </style>
 </head>
 <body>
 <div class="container">
-    <h1>Kingdom Hall Maintenance</h1>
-    <div class="controls" style="background: white; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
-        <select id="seasonSelector" style="width: 100%; padding: 10px; margin-bottom: 10px;">
-            <option value="winter">❄️ Winter</option>
-            <option value="spring">🌱 Spring</option>
-            <option value="summer">☀️ Summer</option>
-            <option value="fall">🍂 Fall</option>
+    <h1>Kingdom Hall Master Maintenance</h1>
+    <div class="controls-wrapper">
+        <select id="seasonSelector" class="season-controls">
+            <option value="winter">❄️ Winter (Jan-Mar)</option>
+            <option value="spring">🌱 Spring (Apr-Jun)</option>
+            <option value="summer">☀️ Summer (Jul-Sep)</option>
+            <option value="fall">🍂 Fall (Oct-Dec)</option>
         </select>
-        <button class="btn" onclick="toggleAdmin()">🔒 Toggle Admin Mode</button>
+        <div class="toggle-container">
+            <label class="switch"><input type="checkbox" id="adminToggle"><span class="slider"></span></label> Admin Mode
+        </div>
+        <button class="btn-print" onclick="window.print()">🖨️ Print / Save PDF</button>
     </div>
     <div id="app-content"></div>
-    <button class="btn add-btn admin-only" id="add-group-btn" onclick="addGroup()">➕ Add New Group</button>
+    <button id="addGroupBtn" class="admin-only">➕ Add New Group</button>
 </div>
 
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-    import { getDatabase, ref, onValue, update, push, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+    import { getDatabase, ref, update, onValue, push, get, set } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
+  
     const firebaseConfig = {
-        apiKey: "AIzaSyBFQKvXgJ961bTNTNEFKKbSXbQgwUpBwaI",
-        authDomain: "maltby-kh-maintenance.firebaseapp.com",
-        databaseURL: "https://maltby-kh-maintenance-default-rtdb.firebaseio.com",
-        projectId: "maltby-kh-maintenance",
-        storageBucket: "maltby-kh-maintenance.firebasestorage.app",
-        messagingSenderId: "710740264514",
-        appId: "1:710740264514:web:60b73b6dbad246360e4fdb"
-    };
-    
+  apiKey: "AIzaSyBFQKvXgJ961bTNTNEFKKbSXbQgwUpBwaI",
+  authDomain: "maltby-kh-maintenance.firebaseapp.com",
+  databaseURL: "https://maltby-kh-maintenance-default-rtdb.firebaseio.com",
+  projectId: "maltby-kh-maintenance",
+  storageBucket: "maltby-kh-maintenance.firebasestorage.app",
+  messagingSenderId: "710740264514",
+  appId: "1:710740264514:web:60b73b6dbad246360e4fdb" };
     const db = getDatabase(initializeApp(firebaseConfig));
-    let isAdmin = false;
 
-    window.toggleAdmin = () => {
-        if (!isAdmin && prompt("Enter Admin Password:") !== "1234") return alert("Incorrect password");
-        isAdmin = !isAdmin;
-        document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? 'block' : 'none');
-        alert(isAdmin ? "Admin Unlocked" : "Admin Locked");
+    const defaultSchedule = {
+        winter: {
+            "g1": { title: "Exterior & Grounds", tasks: ["Full Cleanup (Jan)", "Fire Protection (Jan)", "Roof/Gutters (Dec)"] },
+            "g2": { title: "Interior & HVAC", tasks: ["HVAC Quarterly (Jan)", "HVAC Quarterly (Oct)"] },
+            "g3": { title: "Safety & Security", tasks: ["Security System (Dec)"] }
+        },
+        spring: {
+            "g1": { title: "Exterior & Grounds", tasks: ["Spring Cleanup (Apr)", "Grading/Drainage (Apr)", "Pavement/Walkways (Apr)"] },
+            "g2": { title: "Interior, HVAC & Lighting", tasks: ["Carpets/Mats (Apr)", "Interior Insp. (Apr)", "HVAC Yearly (Apr)", "Lighting Insp. (Apr)"] },
+            "g3": { title: "Equipment", tasks: ["Ladders/Tools (Apr)"] }
+        },
+        summer: {
+            "g1": { title: "Exterior & Structure", tasks: ["Doors/Partitions/Windows (Jul)", "Drinking Fountains (Jul)", "HVAC Quarterly (Jul)"] },
+            "g2": { title: "Interior Systems", tasks: ["Appliances (Aug)", "Office Equipment (Aug)"] },
+            "g3": { title: "Electrical", tasks: ["Electrical Dist. (Jul)"] }
+        },
+        fall: {
+            "g1": { title: "Exterior & Grounds", tasks: ["Full Cleanup (Nov)", "Exterior Structural Insp. (Nov)", "Roof/Gutters (Nov)"] },
+            "g2": { title: "HVAC", tasks: ["HVAC Quarterly (Oct)"] },
+            "g3": { title: "Equipment", tasks: ["Cleaning Equipment (Dec)"] }
+        }
     };
 
     let season = new URLSearchParams(window.location.search).get('season') || 'spring';
     document.getElementById('seasonSelector').value = season;
-    document.getElementById('seasonSelector').onchange = (e) => window.location.search = '?season=' + e.target.value;
+    document.getElementById('seasonSelector').onchange = (e) => window.location.search = `?season=${e.target.value}`;
 
-    window.addGroup = () => {
-        const name = prompt("Enter New Group Name:");
-        if (name) update(ref(db, `maintenance/${season}/${name}`), { overseer: "" });
+    // Admin Toggle
+    document.getElementById('adminToggle').onchange = (e) => {
+        if (e.target.checked && prompt("Enter Password:") !== "1234") { e.target.checked = false; }
+        else { document.body.classList.toggle('admin-mode', e.target.checked); }
     };
 
-    window.addTask = (group) => {
-        const name = prompt("New Task Name:");
-        if (name) push(ref(db, `maintenance/${season}/${group}/tasks`), { task: name, checked: false, vol: "", note: "" });
-    };
-
-    window.delGroup = (g) => { if(isAdmin && confirm(`Delete group ${g}?`)) remove(ref(db, `maintenance/${season}/${g}`)); };
-    window.delTask = (g, id) => { if(isAdmin && confirm("Delete task?")) remove(ref(db, `maintenance/${season}/${g}/tasks/${id}`)); };
-
-    onValue(ref(db, `maintenance/${season}`), (snap) => {
-        const data = snap.val() || {};
-        const content = document.getElementById('app-content');
-        content.innerHTML = "";
-
-        Object.entries(data).forEach(([groupName, groupData]) => {
-            const section = document.createElement('div');
-            section.className = 'group-section';
-            section.innerHTML = `
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <h3>${groupName}</h3>
-                    <button class="btn del-btn admin-only" onclick="delGroup('${groupName}')" style="display:${isAdmin?'block':'none'}">🗑️ Delete Group</button>
-                </div>
-                <input type="text" placeholder="Overseer Name" value="${groupData.overseer || ''}" onchange="updateVal('${groupName}/overseer', this.value)">
-                <table><thead><tr><th>Done</th><th>Task</th><th>Volunteer</th><th>Notes</th><th class="admin-only" style="display:${isAdmin?'table-cell':'none'}"></th></tr></thead><tbody id="body-${groupName}"></tbody></table>
-                <button class="btn add-btn admin-only" onclick="addTask('${groupName}')" style="display:${isAdmin?'block':'none'}">➕ Add Task</button>
-            `;
-            content.appendChild(section);
-
-            if(groupData.tasks) {
-                Object.entries(groupData.tasks).forEach(([id, item]) => {
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = `<td><input type="checkbox" ${item.checked ? 'checked' : ''} onchange="updateVal('${groupName}/tasks/${id}/checked', this.checked)"></td>
-                                    <td>${item.task}</td>
-                                    <td><input type="text" value="${item.vol || ''}" data-path="${groupName}/tasks/${id}/vol"></td>
-                                    <td><textarea data-path="${groupName}/tasks/${id}/note">${item.note || ''}</textarea></td>
-                                    <td class="admin-only" style="display:${isAdmin?'table-cell':'none'}"><button class="btn del-btn" onclick="delTask('${groupName}', '${id}')">🗑️</button></td>`;
-                    document.getElementById('body-'+groupName).appendChild(tr);
-                });
-            }
-        });
+    const path = `maintenance/${season}`;
+    get(ref(db, path)).then(snap => {
+        if (!snap.exists()) {
+            const initial = { groups: {} };
+            Object.entries(defaultSchedule[season]).forEach(([gid, gdata]) => {
+                initial.groups[gid] = { title: gdata.title, tasks: {} };
+                gdata.tasks.forEach((tName, i) => initial.groups[gid].tasks[`t${i}`] = { name: tName, done: false, vol: "", notes: "" });
+            });
+            set(ref(db, path), initial);
+        }
     });
 
-    window.updateVal = (path, val) => update(ref(db, `maintenance/${season}/${path}`), { [path.split('/').pop()]: val });
-    document.addEventListener('change', (e) => { if (e.target.dataset.path) update(ref(db, `maintenance/${season}/${e.target.dataset.path}`), e.target.value); });
+    onValue(ref(db, path), (snap) => {
+        const data = snap.val();
+        if (!data) return;
+        document.getElementById('app-content').innerHTML = Object.entries(data.groups).map(([gid, g]) => `
+            <div class="group-section">
+                <div class="group-header">${g.title}</div>
+                <table>
+                    <thead><tr><th>Done</th><th>Task</th><th>Volunteer</th><th>Notes</th></tr></thead>
+                    ${Object.entries(g.tasks || {}).map(([tid, t]) => `
+                        <tr class="${t.done ? 'task-done' : ''}">
+                            <td><input type="checkbox" ${t.done ? 'checked' : ''} data-path="groups/${gid}/tasks/${tid}/done"></td>
+                            <td><strong>${t.name}</strong></td>
+                            <td><input type="text" value="${t.vol || ''}" data-path="groups/${gid}/tasks/${tid}/vol"></td>
+                            <td><textarea class="notes-area" data-path="groups/${gid}/tasks/${tid}/notes">${t.notes || ''}</textarea></td>
+                        </tr>
+                    `).join('')}
+                </table>
+                <button class="add-task-btn admin-only" onclick="promptTask('${gid}')">➕ Add Task</button>
+            </div>
+        `).join('');
+    });
+
+    document.addEventListener('input', e => {
+        if (e.target.dataset.path) update(ref(db, path), { [e.target.dataset.path]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+    });
+    
+    window.promptTask = (gid) => {
+        const name = prompt("Task Name:");
+        if (name) push(ref(db, `${path}/groups/${gid}/tasks`), { name, done: false, vol: "", notes: "" });
+    };
 </script>
 </body>
 </html>
